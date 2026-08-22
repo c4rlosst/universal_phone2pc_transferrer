@@ -20,6 +20,10 @@ const CODE_TTL_MS = 10 * 60 * 1000; // pairing code expires if unused
 const SESSION_TTL_MS = 60 * 60 * 1000; // hard safety cap on a paired session
 
 const app = express();
+app.use((req, res, next) => {
+  console.log(`[http] ${req.method} ${req.url} from ${req.socket.remoteAddress}`);
+  next();
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 // --- Local network IP helper (so the PC page can show a URL/QR the phone can reach) ---
@@ -52,6 +56,9 @@ app.get('/api/qr', async (req, res) => {
 });
 
 const server = http.createServer(app);
+server.on('upgrade', (req) => {
+  console.log(`[ws] upgrade request for ${req.url} from ${req.socket.remoteAddress}`);
+});
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 // In-memory only. Nothing here ever touches disk, and it is discarded
@@ -87,9 +94,10 @@ function safeSend(ws, msg) {
   }
 }
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
   ws.role = null;
   ws.code = null;
+  console.log(`[ws] connected from ${req.socket.remoteAddress}`);
 
   ws.on('message', (raw) => {
     let msg;
@@ -98,6 +106,7 @@ wss.on('connection', (ws) => {
     } catch (_) {
       return;
     }
+    console.log(`[ws] message: ${msg.type}${msg.code ? ' code=' + msg.code : ''}`);
 
     switch (msg.type) {
       case 'host': {
@@ -158,9 +167,18 @@ wss.on('connection', (ws) => {
     }
   });
 
-  ws.on('close', () => {
+  ws.on('close', (code, reason) => {
+    console.log(`[ws] closed (role=${ws.role || 'unassigned'}) code=${code} reason=${reason || ''}`);
     if (ws.code) closeRoom(ws.code, ws.role === 'pc' ? 'PC disconnected' : 'Phone disconnected');
   });
+
+  ws.on('error', (err) => {
+    console.log(`[ws] error: ${err.message}`);
+  });
+});
+
+wss.on('error', (err) => {
+  console.log(`[ws] server error: ${err.message}`);
 });
 
 server.listen(PORT, () => {
