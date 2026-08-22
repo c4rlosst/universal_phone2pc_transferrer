@@ -1,0 +1,16 @@
+{
+  "name": "universal-phone2pc-transferrer",
+  "version": "1.0.0",
+  "description": "Pair a phone and a PC with a short code, then send photos and videos directly between them over WebRTC. No file ever touches the server.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.2.1",
+    "jszip": "^3.10.1",
+    "qrcode": "^1.5.4",
+    "ws": "^8.21.3"
+  }
+}
