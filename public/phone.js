@@ -178,14 +178,20 @@
     const files = Array.from(fileInput.files || []);
     if (!files.length) return;
     pickBtn.disabled = true;
-    pickBtn.textContent = 'Sending…';
-    overallStatus.textContent = '';
+    overallStatus.className = 'status-line';
+
+    // Large batches skip real image thumbnails — decoding hundreds of
+    // full-resolution photos just to show a tiny preview is what actually
+    // bogs down (or crashes) a mobile browser tab, not the transfer itself.
+    const useThumbnails = files.length <= THUMBNAIL_LIMIT;
 
     let sentCount = 0;
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       const id = `f${Date.now()}-${i}`;
-      addUploadRow(id, file);
+      pickBtn.textContent = `Sending ${i + 1} of ${files.length}…`;
+      overallStatus.textContent = `Sending ${i + 1} of ${files.length} (${sentCount} sent so far)…`;
+      addUploadRow(id, file, useThumbnails);
       try {
         await sendFile(dc, file, id, (sent, total) => updateRow(id, sent, total));
         markRowDone(id);
@@ -240,16 +246,29 @@
     });
   }
 
-  function addUploadRow(id, file) {
+  function addUploadRow(id, file, useThumbnails) {
+    // Keep the DOM light no matter how large the batch is — drop the
+    // oldest row before adding a new one, releasing its thumbnail if any.
+    while (uploadList.children.length >= MAX_VISIBLE_ITEMS) {
+      const oldest = uploadList.firstElementChild;
+      const oldImg = oldest.querySelector('img.thumb');
+      if (oldImg && oldImg.src.startsWith('blob:')) URL.revokeObjectURL(oldImg.src);
+      oldest.remove();
+    }
+
     const row = document.createElement('div');
     row.className = 'upload-row';
     row.id = `row-${id}`;
 
     const isImage = (file.type || '').startsWith('image/');
     let thumbHtml;
-    if (isImage) {
+    if (isImage && useThumbnails) {
       const url = URL.createObjectURL(file);
       thumbHtml = `<img class="thumb" src="${url}" alt="" />`;
+    } else if (isImage) {
+      thumbHtml = `<div class="thumb" style="display:flex;align-items:center;justify-content:center;color:var(--text-faint)">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>
+      </div>`;
     } else {
       thumbHtml = `<div class="thumb" style="display:flex;align-items:center;justify-content:center;color:var(--text-faint)">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="15" height="14" rx="2"/><path d="M17 9l5-3v12l-5-3"/></svg>

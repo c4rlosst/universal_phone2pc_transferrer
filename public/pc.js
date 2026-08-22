@@ -179,6 +179,11 @@
     }
   }
 
+  function updateGalleryHeading() {
+    const heading = galleryCard.querySelector('.gallery-head h2');
+    if (heading) heading.textContent = completedBlobs.size ? `Received (${completedBlobs.size})` : 'Received';
+  }
+
   function handleChunk(buf) {
     if (activeId == null) return;
     const entry = incoming.get(activeId);
@@ -188,7 +193,26 @@
     updateProgressTile(activeId, entry);
   }
 
+  let thumbnailsDisabled = false;
+
   function renderPlaceholderTile(id, entry) {
+    // Once a batch turns out to be large, stop rendering real thumbnails —
+    // decoding hundreds of full-resolution images/videos at once is what
+    // actually bogs down the browser, not receiving the bytes themselves.
+    if (!thumbnailsDisabled && incoming.size + completedBlobs.size > THUMBNAIL_LIMIT) {
+      thumbnailsDisabled = true;
+    }
+
+    // Keep the DOM light no matter how large the batch is — the underlying
+    // blob is kept in completedBlobs regardless, so "download all" is
+    // unaffected by a tile being dropped from view.
+    while (galleryGrid.children.length >= MAX_VISIBLE_ITEMS) {
+      const oldest = galleryGrid.lastElementChild;
+      const media = oldest.querySelector('img, video');
+      if (media && media.src.startsWith('blob:')) URL.revokeObjectURL(media.src);
+      oldest.remove();
+    }
+
     const tile = document.createElement('div');
     tile.className = 'media-tile';
     tile.id = `tile-${id}`;
@@ -214,23 +238,49 @@
     if (!entry) return;
     const blob = new Blob(entry.chunks, { type: entry.mimeType || 'application/octet-stream' });
     entry.chunks = null; // release the array refs; the Blob holds the data now
+    incoming.delete(id);
     completedBlobs.set(id, { blob, name: entry.name });
-    const url = URL.createObjectURL(blob);
+    updateGalleryHeading();
 
     const tile = document.getElementById(`tile-${id}`);
-    if (!tile) return;
-    const isVideo = (entry.mimeType || '').startsWith('video/');
-    const mediaTag = isVideo
-      ? `<video src="${url}" controls playsinline preload="metadata"></video>`
-      : `<img src="${url}" alt="${escapeHtml(entry.name)}" loading="lazy" />`;
+    if (!tile) {
+      // Tile was already evicted from view (large batch) — the blob is
+      // still safely in completedBlobs for individual/zip download later.
+      if (completedBlobs.size > 1) zipBtn.style.display = 'inline-flex';
+      return;
+    }
 
-    tile.innerHTML = `
-      ${mediaTag}
-      <div class="tile-label">${escapeHtml(entry.name)}</div>
-      <a class="dl-badge" href="${url}" download="${escapeHtml(entry.name)}" title="Download">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 20h16"/></svg>
-      </a>
-    `;
+    const url = URL.createObjectURL(blob);
+
+    if (thumbnailsDisabled) {
+      const isVideo = (entry.mimeType || '').startsWith('video/');
+      tile.innerHTML = `
+        <div class="tile-progress" style="background:transparent">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">${
+            isVideo
+              ? '<rect x="2" y="5" width="15" height="14" rx="2"/><path d="M17 9l5-3v12l-5-3"/>'
+              : '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>'
+          }</svg>
+        </div>
+        <div class="tile-label">${escapeHtml(entry.name)}</div>
+        <a class="dl-badge" href="${url}" download="${escapeHtml(entry.name)}" title="Download">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 20h16"/></svg>
+        </a>
+      `;
+    } else {
+      const isVideo = (entry.mimeType || '').startsWith('video/');
+      const mediaTag = isVideo
+        ? `<video src="${url}" controls playsinline preload="metadata"></video>`
+        : `<img src="${url}" alt="${escapeHtml(entry.name)}" loading="lazy" />`;
+
+      tile.innerHTML = `
+        ${mediaTag}
+        <div class="tile-label">${escapeHtml(entry.name)}</div>
+        <a class="dl-badge" href="${url}" download="${escapeHtml(entry.name)}" title="Download">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 20h16"/></svg>
+        </a>
+      `;
+    }
 
     if (completedBlobs.size > 1) zipBtn.style.display = 'inline-flex';
   }

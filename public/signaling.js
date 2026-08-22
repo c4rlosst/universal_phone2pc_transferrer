@@ -50,11 +50,24 @@ const RTC_CONFIG = {
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
 };
 
-// Data channel chunking. Kept conservative (16 KiB) for cross-browser
-// reliability, with backpressure so large videos don't blow up memory.
-const CHUNK_SIZE = 16 * 1024;
-const BUFFERED_AMOUNT_HIGH = 1 * 1024 * 1024; // pause sending above this
-const BUFFERED_AMOUNT_LOW = 256 * 1024; // resume sending below this
+// Data channel chunking. 64 KiB is well within what modern browsers (including
+// iOS Safari) handle reliably over a data channel, and cuts the per-byte
+// message overhead by 4x versus a smaller chunk — noticeable once you're
+// sending hundreds of files. Backpressure still guards against blowing up
+// memory on big videos.
+const CHUNK_SIZE = 64 * 1024;
+const BUFFERED_AMOUNT_HIGH = 4 * 1024 * 1024; // pause sending above this
+const BUFFERED_AMOUNT_LOW = 1 * 1024 * 1024; // resume sending below this
+
+// Once a batch is this large, skip generating real image/video thumbnails
+// (decoding thousands of full-resolution photos for on-screen previews is
+// what actually crashes a mobile browser tab, not the transfer itself).
+const THUMBNAIL_LIMIT = 30;
+
+// Cap how many rows/tiles stay in the DOM at once, regardless of batch size.
+// Older completed entries are dropped from view (but never from the
+// underlying data — the PC's zip-all still includes everything received).
+const MAX_VISIBLE_ITEMS = 40;
 
 const NETWORK_TROUBLE_HINT =
   "Your phone can't reach this PC over the network. Check that: (1) both devices are on the same WiFi — not a guest network, (2) on the PC, Windows Firewall allows Node.js on Private networks, and the WiFi is set to \"Private\" (not \"Public\") in Windows network settings.";
