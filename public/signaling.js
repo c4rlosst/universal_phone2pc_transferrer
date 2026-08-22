@@ -9,6 +9,7 @@ class SignalingClient extends EventTarget {
     this.ws = new WebSocket(`${proto}://${location.host}/ws`);
     this.ws.addEventListener('open', () => this.dispatchEvent(new Event('open')));
     this.ws.addEventListener('close', () => this.dispatchEvent(new Event('close')));
+    this.ws.addEventListener('error', () => this.dispatchEvent(new Event('ws-error')));
     this.ws.addEventListener('message', (ev) => {
       let msg;
       try {
@@ -54,6 +55,12 @@ const RTC_CONFIG = {
 const CHUNK_SIZE = 16 * 1024;
 const BUFFERED_AMOUNT_HIGH = 1 * 1024 * 1024; // pause sending above this
 const BUFFERED_AMOUNT_LOW = 256 * 1024; // resume sending below this
+
+const NETWORK_TROUBLE_HINT =
+  "Your phone can't reach this PC over the network. Check that: (1) both devices are on the same WiFi — not a guest network, (2) on the PC, Windows Firewall allows Node.js on Private networks, and the WiFi is set to \"Private\" (not \"Public\") in Windows network settings.";
+
+const DIRECT_LINK_TROUBLE_HINT =
+  "Paired, but couldn't open a direct connection to the other device. This usually means the WiFi network keeps devices isolated from each other (a \"guest network\" or router \"AP isolation\" setting) — try the main WiFi network on both devices.";
 
 function formatBytes(bytes) {
   if (bytes === 0) return '0 B';

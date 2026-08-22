@@ -66,10 +66,18 @@
     setStatus(ev.detail.message || 'Something went wrong.', 'error');
   });
 
+  let connectDeadline = null;
+
   sig.addEventListener('peer-joined', () => {
     setStatus('Phone connected — setting up a direct link…');
     setLinkState('connecting');
     startWebRTC();
+    clearTimeout(connectDeadline);
+    connectDeadline = setTimeout(() => {
+      if (!dc || dc.readyState !== 'open') {
+        setStatus(DIRECT_LINK_TROUBLE_HINT, 'error');
+      }
+    }, 12000);
   });
 
   sig.addEventListener('signal', async (ev) => {
@@ -95,6 +103,10 @@
     pc = null;
   });
 
+  sig.addEventListener('ws-error', () => {
+    setStatus(NETWORK_TROUBLE_HINT, 'error');
+  });
+
   sig.addEventListener('close', () => {
     setStatus('Lost connection to the local server. Refresh to start over.', 'error');
   });
@@ -107,6 +119,12 @@
     pc.onicecandidate = (ev) => {
       if (ev.candidate) sig.signal({ candidate: ev.candidate });
     };
+    pc.oniceconnectionstatechange = () => {
+      console.log('[webrtc] ice state:', pc.iceConnectionState);
+      if (pc.iceConnectionState === 'failed') {
+        setStatus(DIRECT_LINK_TROUBLE_HINT, 'error');
+      }
+    };
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
@@ -117,6 +135,7 @@
     dc.binaryType = 'arraybuffer';
 
     dc.onopen = () => {
+      clearTimeout(connectDeadline);
       setStatus('Connected. Waiting for photos & videos from your phone…', 'good');
       setLinkState('connected');
       galleryCard.style.display = 'block';

@@ -13,6 +13,9 @@
   const sig = new SignalingClient();
   let pc = null;
   let dc = null;
+  let wsOpened = false;
+  let pendingCode = null;
+  let connectDeadline = null; // guards both "join never answered" and "webrtc never opened"
 
   function setStatus(text, kind) {
     statusEl.textContent = text;
@@ -37,6 +40,12 @@
     if (e.key === 'Enter') connectBtn.click();
   });
 
+  function resetConnectButton() {
+    connectBtn.disabled = false;
+    connectBtn.textContent = 'Connect';
+    clearTimeout(connectDeadline);
+  }
+
   connectBtn.addEventListener('click', () => {
     const code = codeInput.value.trim();
     if (code.length !== 6) {
@@ -46,18 +55,61 @@
     connectBtn.disabled = true;
     connectBtn.textContent = 'Connecting…';
     setStatus('Connecting…');
-    sig.join(code);
+
+    if (wsOpened) {
+      sig.join(code);
+    } else {
+      // The socket to the PC's local server hasn't opened yet — join as
+      // soon as it does, but if it never does, that's most likely the
+      // phone being unable to reach the PC over the network at all.
+      pendingCode = code;
+      clearTimeout(connectDeadline);
+      connectDeadline = setTimeout(() => {
+        if (!wsOpened) {
+          setStatus(NETWORK_TROUBLE_HINT, 'error');
+          resetConnectButton();
+        }
+      }, 6000);
+    }
+  });
+
+  sig.addEventListener('open', () => {
+    wsOpened = true;
+    if (pendingCode) {
+      sig.join(pendingCode);
+      pendingCode = null;
+    }
+  });
+
+  sig.addEventListener('ws-error', () => {
+    if (!wsOpened) {
+      setStatus(NETWORK_TROUBLE_HINT, 'error');
+      resetConnectButton();
+    }
+  });
+
+  sig.addEventListener('close', () => {
+    setStatus(NETWORK_TROUBLE_HINT, 'error');
+    setLinkState('waiting');
+    entryStep.style.display = 'block';
+    sendStep.style.display = 'none';
+    resetConnectButton();
   });
 
   sig.addEventListener('joined', () => {
     setStatus('Paired! Setting up a direct link to your PC…');
     setLinkState('connecting');
+    clearTimeout(connectDeadline);
+    connectDeadline = setTimeout(() => {
+      if (!dc || dc.readyState !== 'open') {
+        setStatus(DIRECT_LINK_TROUBLE_HINT, 'error');
+      }
+    }, 12000);
   });
 
   sig.addEventListener('error', (ev) => {
     setStatus(ev.detail.message || 'Something went wrong.', 'error');
-    connectBtn.disabled = false;
-    connectBtn.textContent = 'Connect';
+    resetConnectButton();
   });
 
   sig.addEventListener('signal', async (ev) => {
@@ -97,6 +149,12 @@
     pc.onicecandidate = (ev) => {
       if (ev.candidate) sig.signal({ candidate: ev.candidate });
     };
+    pc.oniceconnectionstatechange = () => {
+      console.log('[webrtc] ice state:', pc.iceConnectionState);
+      if (pc.iceConnectionState === 'failed') {
+        setStatus(DIRECT_LINK_TROUBLE_HINT, 'error');
+      }
+    };
     pc.ondatachannel = (ev) => {
       dc = ev.channel;
       wireDataChannel();
@@ -106,6 +164,7 @@
   function wireDataChannel() {
     dc.binaryType = 'arraybuffer';
     dc.onopen = () => {
+      clearTimeout(connectDeadline);
       setLinkState('connected');
       entryStep.style.display = 'none';
       sendStep.style.display = 'block';
