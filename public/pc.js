@@ -5,6 +5,8 @@
   const qrBox = document.getElementById('qrBox');
   const qrImg = document.getElementById('qrImg');
   const manualUrl = document.getElementById('manualUrl');
+  const ipPicker = document.getElementById('ipPicker');
+  const ipSelect = document.getElementById('ipSelect');
   const galleryCard = document.getElementById('galleryCard');
   const galleryGrid = document.getElementById('galleryGrid');
   const emptyNote = document.getElementById('emptyNote');
@@ -36,17 +38,36 @@
     });
   }
 
-  async function setupQr(code) {
-    try {
-      const ipRes = await fetch('/api/local-ip').then((r) => r.json());
-      const host = ipRes.ips && ipRes.ips[0] ? `${ipRes.ips[0]}:${ipRes.port}` : location.host;
-      const phoneUrl = `http://${host}/phone.html?code=${code}`;
-      manualUrl.textContent = phoneUrl;
+  let myIps = [];
 
+  async function renderForIp(ip, code, port) {
+    const host = ip ? `${ip}:${port}` : location.host;
+    const phoneUrl = `http://${host}/phone.html?code=${code}`;
+    manualUrl.textContent = phoneUrl;
+    try {
       const qrRes = await fetch(`/api/qr?text=${encodeURIComponent(phoneUrl)}`).then((r) => r.json());
       if (qrRes.dataUrl) {
         qrImg.src = qrRes.dataUrl;
         qrBox.style.display = 'flex';
+      }
+    } catch (err) {
+      /* QR is a nice-to-have; the manual link above still works */
+    }
+  }
+
+  async function setupQr(code) {
+    try {
+      const ipRes = await fetch('/api/local-ip').then((r) => r.json());
+      myIps = ipRes.ips || [];
+      await renderForIp(myIps[0], code, ipRes.port);
+
+      // The server guesses which network address is the real WiFi/Ethernet
+      // one, but if your PC has a VPN, Docker, or WSL running it can guess
+      // wrong. Offer the other detected addresses as a manual fallback.
+      if (myIps.length > 1) {
+        ipSelect.innerHTML = myIps.map((ip, i) => `<option value="${ip}">${ip}${i === 0 ? ' (suggested)' : ''}</option>`).join('');
+        ipPicker.style.display = 'block';
+        ipSelect.onchange = () => renderForIp(ipSelect.value, code, ipRes.port);
       }
     } catch (err) {
       manualUrl.textContent = `Enter this code at ${location.host}/phone.html`;
