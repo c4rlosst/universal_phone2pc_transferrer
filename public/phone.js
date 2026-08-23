@@ -9,6 +9,7 @@
   const fileInput = document.getElementById('fileInput');
   const uploadList = document.getElementById('uploadList');
   const overallStatus = document.getElementById('overallStatus');
+  const debugLine = document.getElementById('debugLine');
 
   const sig = new SignalingClient();
   let pc = null;
@@ -16,6 +17,18 @@
   let wsOpened = false;
   let pendingCode = null;
   let connectDeadline = null; // guards both "join never answered" and "webrtc never opened"
+
+  // Visible connection diagnostics — helps pin down exactly where a stuck
+  // "Connecting…" is failing (never reached the server vs. reached it but
+  // something after that hung) without needing remote devtools on a phone.
+  const READY_STATE_NAMES = ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'];
+  function updateDebugLine() {
+    if (!sig.ws) return;
+    const state = READY_STATE_NAMES[sig.ws.readyState] || sig.ws.readyState;
+    debugLine.textContent = `ws: ${sig.ws.url} — ${state}`;
+  }
+  updateDebugLine();
+  setInterval(updateDebugLine, 500);
 
   function setStatus(text, kind) {
     statusEl.textContent = text;
