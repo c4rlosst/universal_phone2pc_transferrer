@@ -10,7 +10,6 @@
 
 const express = require('express');
 const http = require('http');
-const os = require('os');
 const path = require('path');
 const QRCode = require('qrcode');
 const { WebSocketServer } = require('ws');
@@ -26,46 +25,8 @@ app.use((req, res, next) => {
 });
 app.use(express.static(path.join(__dirname, 'public')));
 
-// --- Local network IP helper (so the PC page can show a URL/QR the phone can reach) ---
-//
-// A PC often has more than one IPv4 address at once — real WiFi/Ethernet,
-// plus virtual adapters from VPNs, Docker, WSL2, Hyper-V, VMware, Tailscale,
-// etc. A phone on the home WiFi can only ever reach the *real* LAN address,
-// so if a virtual adapter's address gets picked for the QR code/link instead,
-// pairing silently fails with no obvious error. We rank candidates so a
-// real-looking LAN address wins.
-const VIRTUAL_IFACE_NAME = /(vEthernet|Virtual|VMware|VirtualBox|Hyper-V|Docker|WSL|Tailscale|ZeroTier|Loopback|Bluetooth)/i;
-
-function ipScore(name, address) {
-  let score = 0;
-  if (VIRTUAL_IFACE_NAME.test(name)) score -= 10;
-  // 172.16.0.0/12 is the default range for Docker/WSL2/Hyper-V virtual
-  // switches — deprioritize it in favor of typical home-router ranges.
-  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(address)) score -= 5;
-  if (/^169\.254\./.test(address)) score -= 8; // link-local, never useful
-  if (/^100\.6[4-9]\.|^100\.[7-9]\d\.|^100\.1[01]\d\./.test(address)) score -= 6; // Tailscale/CGNAT range
-  if (/^192\.168\./.test(address)) score += 5; // classic home router range
-  if (/^10\./.test(address)) score += 2;
-  return score;
-}
-
-function getLocalIPs() {
-  const nets = os.networkInterfaces();
-  const candidates = [];
-  for (const name of Object.keys(nets)) {
-    for (const net of nets[name] || []) {
-      if (net.family === 'IPv4' && !net.internal) {
-        candidates.push({ name, address: net.address, score: ipScore(name, net.address) });
-      }
-    }
-  }
-  candidates.sort((a, b) => b.score - a.score);
-  return candidates.map((c) => c.address);
-}
-
-app.get('/api/local-ip', (req, res) => {
-  res.json({ ips: getLocalIPs(), port: PORT });
-});
+// Simple liveness check — handy for a host's health checks (e.g. Render).
+app.get('/healthz', (req, res) => res.status(200).send('ok'));
 
 app.get('/api/qr', async (req, res) => {
   const text = req.query.text;
@@ -216,13 +177,7 @@ server.on('error', (err) => {
 });
 
 server.listen(PORT, () => {
-  const ips = getLocalIPs();
   console.log('\nUniversal Phone2PC Transferrer is running.\n');
-  console.log(`  On this PC:      http://localhost:${PORT}`);
-  if (ips.length) {
-    ips.forEach((ip, i) => console.log(`  On your network: http://${ip}:${PORT}${i === 0 ? '  <-- used for the QR code' : ''}`));
-  } else {
-    console.log('  Could not detect a LAN IP — make sure this PC is on WiFi/Ethernet.');
-  }
-  console.log('\nOpen the PC link above on your computer, then scan the QR code with your phone.\n');
+  console.log(`  Listening on port ${PORT}`);
+  console.log('\nOpen the site\'s URL on your computer, then scan the QR code with your phone.\n');
 });
